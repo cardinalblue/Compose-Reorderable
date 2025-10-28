@@ -31,19 +31,29 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CoroutineScope
 
@@ -316,6 +326,88 @@ fun LazyItemScope.ReorderableItem(
             })
     } else {
         animateItemModifier
+    }
+
+    ReorderableCollectionItem(
+        state = state,
+        key = key,
+        modifier = modifier.then(offsetModifier),
+        enabled = enabled,
+        dragging = dragging,
+        content = content,
+    )
+}
+
+/**
+ * A composable that allows an item in LazyColumn or LazyRow to be reordered by dragging, with the dragged item displayed in a Popup.
+ *
+ * This is similar to [ReorderableItem] but uses a [Popup] to display the dragging item, allowing it to render outside the bounds of the LazyList.
+ * This is useful when you want the dragged item to appear above other UI elements like app bars or navigation bars.
+ *
+ * @param state The return value of [rememberReorderableLazyListState]
+ * @param key The key of the item, must be the same as the key passed to [LazyListScope.item](androidx.compose.foundation.lazy.item), [LazyListScope.items](androidx.compose.foundation.lazy.items) or similar functions in [LazyListScope](androidx.compose.foundation.lazy.LazyListScope)
+ * @param enabled Whether or this item is reorderable. If true, the item will not move for other items but may still be draggable. To make an item not draggable, set `enable = false` in [Modifier.draggable] or [Modifier.longPressDraggable] instead.
+ * @param animateItemModifier The [Modifier] that will be applied to items that are not being dragged.
+ */
+@Composable
+fun LazyItemScope.ReorderablePopupItem(
+    state: ReorderableLazyListState,
+    key: Any,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    animateItemModifier: Modifier = Modifier.animateItem(),
+    content: @Composable ReorderableCollectionItemScope.(isDragging: Boolean) -> Unit,
+) {
+    val orientation by derivedStateOf { state.orientation }
+    val dragging by state.isItemDragging(key)
+    var itemViewPosition by remember { mutableStateOf(Offset.Zero) }
+    val offsetModifier = if (dragging) {
+        Modifier.alpha(0f)
+    } else if (key == state.previousDraggingItemKey) {
+        Modifier
+            .zIndex(1f)
+            .then(
+                when (orientation) {
+                    Orientation.Vertical -> Modifier.graphicsLayer {
+                        translationY = state.previousDraggingItemOffset.value.y
+                    }
+
+                    Orientation.Horizontal -> Modifier.graphicsLayer {
+                        translationX = state.previousDraggingItemOffset.value.x
+                    }
+                })
+    } else {
+        animateItemModifier
+    }.onGloballyPositioned { coordinates ->
+        itemViewPosition = coordinates.positionInRoot()
+    }
+
+    if (dragging) {
+        // Show popup
+        Popup(
+            popupPositionProvider = object : PopupPositionProvider {
+                override fun calculatePosition(
+                    anchorBounds: IntRect,
+                    windowSize: IntSize,
+                    layoutDirection: LayoutDirection,
+                    popupContentSize: IntSize
+                ): IntOffset {
+                    return IntOffset(
+                        (state.draggingItemDraggedDelta.x + itemViewPosition.x).toInt(),
+                        (state.draggingItemDraggedDelta.y + itemViewPosition.y).toInt())
+                }
+            },
+            properties = PopupProperties(focusable = false, clippingEnabled = false)
+        ) {
+            ReorderableCollectionItem(
+                state = state,
+                key = key,
+                modifier = modifier,
+                enabled = enabled,
+                dragging = dragging,
+                content = content,
+            )
+        }
     }
 
     ReorderableCollectionItem(

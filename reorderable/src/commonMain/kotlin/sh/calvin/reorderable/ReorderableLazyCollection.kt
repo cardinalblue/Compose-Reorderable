@@ -301,7 +301,7 @@ open class ReorderableLazyCollectionState<out T> internal constructor(
         draggingItemKey != null
     }
 
-    private var draggingItemDraggedDelta by mutableStateOf(Offset.Zero)
+    internal var draggingItemDraggedDelta by mutableStateOf(Offset.Zero)
     private var draggingItemInitialOffset by mutableStateOf(IntOffset.Zero)
 
     // visibleItemsInfo doesn't update immediately after onMove, draggingItemLayoutInfo.item may be outdated for a short time.
@@ -687,6 +687,7 @@ interface ReorderableCollectionItemScope {
      * @param enabled Whether or not drag is enabled
      * @param interactionSource [MutableInteractionSource] that will be used to emit [DragInteraction.Start] when this draggable is being dragged.
      * @param onDragStarted The function that is called when the item starts being dragged
+     * @param onDragging The function that is called while the item is being dragged. It receives the current bounds of the draggable handle as a [Rect] parameter.
      * @param onDragStopped The function that is called when the item stops being dragged
      * @param dragGestureDetector [DragGestureDetector] that will be used to detect drag gestures
      */
@@ -694,6 +695,7 @@ interface ReorderableCollectionItemScope {
         enabled: Boolean = true,
         interactionSource: MutableInteractionSource? = null,
         onDragStarted: (startedPosition: Offset) -> Unit = {},
+        onDragging: (Rect) -> Unit = {},
         onDragStopped: () -> Unit = {},
         dragGestureDetector: DragGestureDetector = DragGestureDetector.Press
     ): Modifier
@@ -706,12 +708,14 @@ interface ReorderableCollectionItemScope {
      * @param enabled Whether or not drag is enabled
      * @param interactionSource [MutableInteractionSource] that will be used to emit [DragInteraction.Start] when this draggable is being dragged.
      * @param onDragStarted The function that is called when the item starts being dragged
+     * @param onDragging The function that is called while the item is being dragged. It receives the current bounds of the draggable handle as a [Rect] parameter.
      * @param onDragStopped The function that is called when the item stops being dragged
      */
     fun Modifier.longPressDraggableHandle(
         enabled: Boolean = true,
         interactionSource: MutableInteractionSource? = null,
         onDragStarted: (startedPosition: Offset) -> Unit = {},
+        onDragging: (Rect) -> Unit = {},
         onDragStopped: () -> Unit = {},
     ): Modifier
 }
@@ -733,6 +737,7 @@ internal class ReorderableCollectionItemScopeImpl(
         enabled: Boolean,
         interactionSource: MutableInteractionSource?,
         onDragStarted: (startedPosition: Offset) -> Unit,
+        onDragging: (Rect) -> Unit,
         onDragStopped: () -> Unit,
         dragGestureDetector: DragGestureDetector
     ): Modifier = composed {
@@ -767,6 +772,16 @@ internal class ReorderableCollectionItemScopeImpl(
             },
             onDrag = { change, dragAmount ->
                 change.consume()
+                val itemBounds = Rect(
+                    left = handleOffset.x,
+                    top = handleOffset.y,
+                    right = handleOffset.x + handleSize.width,
+                    bottom = handleOffset.y + handleSize.height
+                ).translate(
+                    translateX = reorderableLazyCollectionState.draggingItemOffset.x,
+                    translateY = reorderableLazyCollectionState.draggingItemOffset.y
+                )
+                onDragging(itemBounds)
                 reorderableLazyCollectionState.onDrag(dragAmount)
             }
         )
@@ -784,12 +799,14 @@ internal class ReorderableCollectionItemScopeImpl(
         enabled: Boolean,
         interactionSource: MutableInteractionSource?,
         onDragStarted: (startedPosition: Offset) -> Unit,
+        onDragging: (Rect) -> Unit,
         onDragStopped: () -> Unit,
     ) =
         draggableHandle(
             enabled = enabled,
             interactionSource = interactionSource,
             onDragStarted = onDragStarted,
+            onDragging = onDragging,
             onDragStopped = onDragStopped,
             dragGestureDetector = DragGestureDetector.LongPress
         )
